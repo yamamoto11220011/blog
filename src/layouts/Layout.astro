@@ -1,0 +1,202 @@
+---
+import '../styles/global.css';
+
+interface Props {
+	title: string;
+}
+
+const { title } = Astro.props;
+---
+
+<!doctype html>
+<html lang="ja">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="description" content="Naoya Yamamoto's Personal Site" />
+		<meta name="viewport" content="width=device-width" />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<link rel="preconnect" href="https://fonts.googleapis.com">
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+		<meta name="generator" content={Astro.generator} />
+		<title>{title} | Naoya Yamamoto</title>
+	</head>
+	<body>
+		<header class="site-header">
+            <div class="container header-inner">
+                <a href="/" class="brand">
+                    <div id="brand-icon" class="brand-icon">NY</div>
+                    <span class="brand-name">Naoya Yamamoto</span>
+                </a>
+                <nav class="site-nav">
+                    <a href="/">Home</a>
+                    <a href="/#about">About</a>
+                    <a href="/#blog">Blog</a>
+                    <a href="/admin/new" id="nav-write-btn" class="nav-btn hidden">Write</a>
+                </nav>
+            </div>
+        </header>
+
+        <main>
+            <slot />
+        </main>
+
+        <footer class="site-footer">
+            <div class="container footer-inner">
+                <p>&copy; {new Date().getFullYear()} Naoya Yamamoto. All rights reserved.</p>
+                <div class="social-links">
+                    <a href="#" target="_blank">Twitter</a>
+                    <a href="#" target="_blank">GitHub</a>
+                </div>
+            </div>
+        </footer>
+
+        <script>
+            import { supabase } from '../lib/supabase';
+
+            const brandIcon = document.getElementById('brand-icon');
+            const writeBtn = document.getElementById('nav-write-btn');
+
+            // Header Auth Check
+            const checkHeaderAuth = async () => {
+                const { data: { session } } = await supabase.auth.getSession();
+                if (session) {
+                    // Update Brand Icon to Avatar
+                    const avatarUrl = session.user.user_metadata.avatar_url;
+                    if (avatarUrl && brandIcon) {
+                        const img = document.createElement('img');
+                        img.src = avatarUrl;
+                        img.alt = "Profile";
+                        img.onerror = () => {
+                            // Fallback if image fails
+                            brandIcon.innerHTML = 'NY';
+                            brandIcon.classList.remove('has-avatar');
+                        };
+                        brandIcon.innerHTML = '';
+                        brandIcon.appendChild(img);
+                        brandIcon.classList.add('has-avatar');
+                    }
+                    
+                    // Show Write Button
+                    if (writeBtn) {
+                        writeBtn.classList.remove('hidden');
+                    }
+                }
+            };
+            
+            checkHeaderAuth();
+        </script>
+	</body>
+</html>
+
+<style>
+	body {
+		display: flex;
+		flex-direction: column;
+		min-height: 100vh;
+	}
+
+	.site-header {
+		position: fixed;
+		top: 0;
+		left: 0;
+		width: 100%;
+		background: rgba(255, 255, 255, 0.9);
+		backdrop-filter: blur(10px);
+		border-bottom: 1px solid var(--border-light);
+		z-index: 1000;
+		height: 70px;
+	}
+
+	.header-inner {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		height: 100%;
+	}
+
+	.brand {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		font-weight: 700;
+		color: var(--text-main);
+	}
+
+	.brand-icon {
+        background: var(--primary);
+        color: white;
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 0.9rem;
+        overflow: hidden; /* For avatar clipping */
+    }
+
+    .brand-icon.has-avatar {
+        background: transparent;
+    }
+    
+    .brand-icon img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+	.brand-name {
+		font-size: 1.1rem;
+		letter-spacing: -0.01em;
+	}
+
+	.site-nav {
+		display: flex;
+		gap: 2rem;
+	}
+
+	.site-nav a {
+		font-size: 0.95rem;
+		font-weight: 600;
+		color: var(--text-muted);
+	}
+
+    .site-nav a:hover {
+        color: var(--primary);
+    }
+    
+    .nav-btn {
+        background: var(--primary);
+        color: white !important;
+        padding: 0.4rem 1rem;
+        border-radius: 20px;
+        font-size: 0.9rem;
+        transition: background 0.2s;
+    }
+    
+    .nav-btn:hover {
+        background: var(--primary-dark);
+        text-decoration: none;
+    }
+
+    .hidden {
+        display: none !important;
+    }
+
+	main {
+		flex: 1;
+		padding-top: 70px; /* Header height */
+	}
+
+	.site-footer {
+		background: #fff;
+		border-top: 1px solid var(--border-light);
+		padding: 2rem 0;
+		text-align: center;
+		color: var(--text-muted);
+		font-size: 0.9rem;
+		margin-top: auto;
+	}
+</style>

@@ -1,0 +1,316 @@
+---
+import Layout from '../../layouts/Layout.astro';
+---
+
+<Layout title="Edit Article">
+    <div class="container editor-container">
+        <header class="editor-header">
+            <div class="header-top">
+                <a href="/admin" class="back-link">&larr; Back to Dashboard</a>
+                <button type="button" id="btn-delete-header" class="btn-icon-delete" title="Delete Article">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
+                </button>
+            </div>
+            <h1>Edit Article</h1>
+        </header>
+
+        <form id="editor-form" class="editor-form">
+            <input type="hidden" id="post-id">
+            <div class="form-group">
+                <label for="title">Title</label>
+                <input type="text" id="title" name="title" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="image_file">Cover Image (Optional)</label>
+                <div id="current-image-preview" style="margin-bottom: 0.5rem; display: none;">
+                    <img src="" alt="Current" style="max-height: 100px; border-radius: 4px;">
+                    <p style="font-size: 0.8rem; color: #666;">Current Image</p>
+                </div>
+                <input type="file" id="image_file" name="image_file" accept="image/*">
+                <input type="hidden" id="current_image_url">
+            </div>
+
+            <div class="form-group">
+                <div class="toolbar">
+                    <button type="button" data-format="**" title="Bold"><b>B</b></button>
+                    <button type="button" data-format="## " title="Heading">H</button>
+                    <button type="button" data-format="> " title="Quote">""</button>
+                    <button type="button" data-format="- " title="List">List</button>
+                    <button type="button" data-format="link" title="Link">Link</button>
+                </div>
+                <textarea id="body" class="body-input" placeholder="Loading content..." required></textarea>
+            </div>
+
+            <div class="form-actions">
+                <button type="button" id="btn-delete-bottom" class="btn btn-danger">Delete Article</button>
+                <button type="submit" class="btn btn-primary btn-lg">Update Article</button>
+            </div>
+        </form>
+    </div>
+</Layout>
+
+<script>
+    import { supabase } from '../../lib/supabase';
+
+    // Auth Check
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) {
+        window.location.href = '/admin/login';
+    }
+
+    const loadPost = async () => {
+        const params = new URLSearchParams(window.location.search);
+        const id = params.get('id');
+        
+        if (!id) {
+            alert('No ID provided');
+            window.location.href = '/admin/index';
+            return;
+        }
+
+        const { data, error } = await supabase
+            .from('posts')
+            .select('*')
+            .eq('id', id)
+            .single();
+
+        if (error || !data) {
+            alert('Error loading post');
+            return;
+        }
+
+        (document.getElementById('post-id') as HTMLInputElement).value = data.id;
+        (document.getElementById('title') as HTMLInputElement).value = data.title;
+        (document.getElementById('body') as HTMLTextAreaElement).value = data.body;
+        if (data.image_url) {
+            (document.getElementById('current_image_url') as HTMLInputElement).value = data.image_url;
+            const preview = document.getElementById('current-image-preview');
+            if (preview) {
+                preview.style.display = 'block';
+                preview.querySelector('img')!.src = data.image_url;
+            }
+        }
+    };
+
+    loadPost();
+
+    const form = document.getElementById('editor-form');
+    
+    form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        
+        const title = (document.getElementById('title') as HTMLInputElement).value;
+        const imageFile = (document.getElementById('image_file') as HTMLInputElement).files?.[0];
+        let imageUrl = (document.getElementById('current_image_url') as HTMLInputElement).value;
+        const body = (document.getElementById('body') as HTMLTextAreaElement).value;
+
+        if (!title || !body) return;
+
+        // Upload new image if selected
+        if (imageFile) {
+             const { data: { user } } = await supabase.auth.getUser();
+             if (user) {
+                const fileExt = imageFile.name.split('.').pop();
+                const fileName = `${user.id}/${Date.now()}.${fileExt}`;
+                
+                const { error: uploadError } = await supabase.storage
+                    .from('images')
+                    .upload(fileName, imageFile);
+
+                if (uploadError) {
+                    alert('Error uploading image: ' + uploadError.message);
+                    return;
+                }
+                
+                const { data: publicUrlData } = supabase.storage
+                    .from('images')
+                    .getPublicUrl(fileName);
+                    
+                imageUrl = publicUrlData.publicUrl;
+             }
+        }
+
+        const { error } = await supabase.from('posts').update({
+            title,
+            body,
+            image_url: imageUrl,
+            updated_at: new Date()
+        }).eq('id', id);
+
+        if (error) {
+            alert('Error updating post: ' + error.message);
+        } else {
+            window.location.href = '/admin';
+        }
+    });
+
+
+    // Delete Logic (Shared function)
+    const deletePost = async () => {
+        if (!confirm('Are you sure you want to delete this article? This action cannot be undone.')) return;
+        
+        const params = new URLSearchParams(window.location.search);
+        const id = params.get('id');
+        
+        if (!id) return;
+
+        const { error } = await supabase.from('posts').delete().eq('id', id);
+
+        if (error) {
+            alert('Error deleting post: ' + error.message);
+        } else {
+            alert('Post deleted successfully');
+            window.location.href = '/admin';
+        }
+    };
+
+    document.getElementById('btn-delete-header')?.addEventListener('click', deletePost);
+    document.getElementById('btn-delete-bottom')?.addEventListener('click', deletePost);
+
+    // Toolbar Logic (Duplicated for now, could be a shared component)
+    const textarea = document.getElementById('body') as HTMLTextAreaElement;
+    document.querySelectorAll('.toolbar button').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const format = (e.currentTarget as HTMLElement).dataset.format;
+            const start = textarea.selectionStart;
+            const end = textarea.selectionEnd;
+            const text = textarea.value;
+            const selectedText = text.substring(start, end);
+            
+            let replacement = '';
+            
+            if (format === 'link') {
+                const url = prompt('Enter URL:');
+                if (url) replacement = `[${selectedText || 'Link Text'}](${url})`;
+            } else if (format === '**') {
+                replacement = `**${selectedText}**`;
+            } else {
+                replacement = `${format}${selectedText}`;
+            }
+            
+            if (replacement) {
+                textarea.value = text.substring(0, start) + replacement + text.substring(end);
+                textarea.focus();
+            }
+        });
+    });
+</script>
+
+<style>
+    .editor-container {
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 2rem;
+    }
+
+    .editor-header {
+        margin-bottom: 2rem;
+        border-bottom: 1px solid var(--border-light);
+        padding-bottom: 1rem;
+    }
+    
+    .header-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 1rem;
+    }
+
+    .back-link {
+        color: var(--text-muted);
+        font-size: 0.9rem;
+        text-decoration: none;
+    }
+    
+    .btn-icon-delete {
+        background: transparent;
+        border: none;
+        color: #dc2626;
+        cursor: pointer;
+        padding: 8px;
+        border-radius: 50%;
+        transition: background 0.2s;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    
+    .btn-icon-delete:hover {
+        background: #fee2e2;
+    }
+
+    .editor-form {
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+        background: white;
+        padding: 3rem;
+        border-radius: 12px;
+        box-shadow: var(--shadow-sm);
+    }
+
+    .form-group {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    .form-group label {
+        font-weight: 500;
+        color: var(--text-main);
+    }
+
+    .title-input {
+        font-size: 1.5rem;
+        padding: 0.75rem;
+        border: 1px solid var(--border-light);
+        border-radius: 8px;
+        font-family: inherit;
+    }
+
+    .title-input::placeholder {
+        color: #e0e0e0;
+    }
+
+    .body-input {
+        width: 100%;
+        min-height: 500px;
+        font-size: 1.1rem;
+        line-height: 1.8;
+        border: none;
+        outline: none;
+        resize: vertical;
+        color: var(--text-main);
+        font-family: var(--font-sans);
+        background: transparent;
+    }
+
+    .form-actions {
+        display: flex;
+        justify-content: flex-end;
+        padding-top: 2rem;
+        border-top: 1px solid var(--border-light);
+    }
+
+    .btn-lg {
+        padding: 1rem 3rem;
+        font-size: 1.1rem;
+    }
+
+    .btn-danger {
+        background: #fff;
+        color: #dc2626;
+        border: 1px solid #dc2626;
+        padding: 0.5rem 1.5rem; /* Smaller than update btn */
+        border-radius: 6px;
+        margin-right: auto; /* Push to left */
+        cursor: pointer;
+        font-weight: 600;
+        transition: all 0.2s;
+    }
+
+    .btn-danger:hover {
+        background: #fee2e2;
+    }
+</style>

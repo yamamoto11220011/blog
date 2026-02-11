@@ -1,0 +1,196 @@
+---
+import Layout from '../../layouts/Layout.astro';
+---
+
+<Layout title="New Article">
+    <div class="container editor-container">
+        <header class="editor-header">
+            <a href="/admin" class="back-link">&larr; Back to Dashboard</a>
+            <h1>New Article</h1>
+        </header>
+
+        <form id="editor-form" class="editor-form">
+            <div class="form-group">
+                <label for="title">Title</label>
+                <input type="text" id="title" name="title" required placeholder="Enter article title">
+            </div>
+            
+            <div class="form-group">
+                <label for="image_file">Cover Image (Optional)</label>
+                <input type="file" id="image_file" name="image_file" accept="image/*">
+            </div>
+
+            <div class="form-group">
+                <div class="toolbar">
+                    <button type="button" data-format="**" title="Bold"><b>B</b></button>
+                    <button type="button" data-format="## " title="Heading">H</button>
+                    <button type="button" data-format="> " title="Quote">""</button>
+                    <button type="button" data-format="- " title="List">List</button>
+                    <button type="button" data-format="link" title="Link">Link</button>
+                </div>
+                <textarea id="body" class="body-input" placeholder="Start writing your thoughts... (Markdown supported)" required></textarea>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-lg">Publish</button>
+            </div>
+        </form>
+    </div>
+</Layout>
+
+<script>
+    import { supabase } from '../../lib/supabase';
+
+    // Auth Check
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) {
+        window.location.href = '/admin/login';
+    }
+
+    const form = document.getElementById('editor-form');
+    
+    form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        
+        const title = (document.getElementById('title') as HTMLInputElement).value;
+        const imageFile = (document.getElementById('image_file') as HTMLInputElement).files?.[0];
+        const body = (document.getElementById('body') as HTMLTextAreaElement).value;
+        
+        const { data: { user } } = await supabase.auth.getUser();
+        const userId = user?.id;
+
+        if (!title || !body) return;
+
+        let imageUrl = null;
+
+        // Handle Image Upload
+        if (imageFile && userId) {
+            const fileExt = imageFile.name.split('.').pop();
+            const fileName = `${userId}/${Date.now()}.${fileExt}`;
+            
+            const { error: uploadError } = await supabase.storage
+                .from('images')
+                .upload(fileName, imageFile);
+
+            if (uploadError) {
+                alert('Error uploading image: ' + uploadError.message);
+                return;
+            }
+            
+            const { data: publicUrlData } = supabase.storage
+                .from('images')
+                .getPublicUrl(fileName);
+                
+            imageUrl = publicUrlData.publicUrl;
+        }
+
+        const { error } = await supabase.from('posts').insert({
+            title,
+            body,
+            image_url: imageUrl, // Add image_url to insert
+            user_id: userId,
+            tags: ['Tech'], // Default tag for now
+            created_at: new Date(),
+            likes: 0 // Initialize likes
+        });
+
+        if (error) {
+            alert('Error creating post: ' + error.message);
+        } else {
+            alert('Post created successfully!');
+            window.location.href = '/admin';
+        }
+    });
+
+    // Toolbar Logic
+    const textarea = document.getElementById('body') as HTMLTextAreaElement;
+    document.querySelectorAll('.toolbar button').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const format = (e.currentTarget as HTMLElement).dataset.format;
+            const start = textarea.selectionStart;
+            const end = textarea.selectionEnd;
+            const text = textarea.value;
+            const selectedText = text.substring(start, end);
+            
+            let replacement = '';
+            
+            if (format === 'link') {
+                const url = prompt('Enter URL:');
+                if (url) replacement = `[${selectedText || 'Link Text'}](${url})`;
+            } else if (format === '**') {
+                replacement = `**${selectedText}**`;
+            } else {
+                // Block formats (heading, quote, list) usually go at start of line
+                // For simplicity, just insert at cursor
+                replacement = `${format}${selectedText}`;
+            }
+            
+            if (replacement) {
+                textarea.value = text.substring(0, start) + replacement + text.substring(end);
+                textarea.focus();
+            }
+        });
+    });
+</script>
+
+<style>
+    .editor-container {
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 2rem;
+    }
+
+    .editor-form {
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+    }
+
+    .form-group {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    .form-group label {
+        font-weight: 500;
+        color: var(--text-main);
+    }
+
+    .title-input {
+        font-size: 1.5rem;
+        padding: 0.75rem;
+        border: 1px solid var(--border-light);
+        border-radius: 8px;
+        font-family: inherit;
+    }
+
+    .title-input::placeholder {
+        color: #e0e0e0;
+    }
+
+    .body-input {
+        width: 100%;
+        min-height: 500px;
+        font-size: 1.1rem;
+        line-height: 1.8;
+        border: none;
+        outline: none;
+        resize: vertical;
+        color: var(--text-main);
+        font-family: var(--font-sans);
+        background: transparent;
+    }
+
+    .form-actions {
+        display: flex;
+        justify-content: flex-end;
+        padding-top: 2rem;
+        border-top: 1px solid var(--border-light);
+    }
+
+    .btn-lg {
+        padding: 1rem 3rem;
+        font-size: 1.1rem;
+    }
+</style>

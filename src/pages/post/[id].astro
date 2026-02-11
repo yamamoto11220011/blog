@@ -1,0 +1,331 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { supabase } from '../../lib/supabase';
+import { marked } from 'marked';
+
+// --- Embed & Markdown Logic ---
+function transformEmbeds(html: string) {
+    // 1. YouTube: https://www.youtube.com/watch?v=VIDEO_ID
+    html = html.replace(
+        /<p>https?:\/\/(?:www\.)?youtube\.com\/watch\?v=([a-zA-Z0-9_-]+)<\/p>/g,
+        '<div class="embed-youtube"><iframe width="560" height="315" src="https://www.youtube.com/embed/$1" frameborder="0" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>'
+    );
+    
+    // 2. YouTube Short: https://youtu.be/VIDEO_ID
+    html = html.replace(
+        /<p>https?:\/\/youtu\.be\/([a-zA-Z0-9_-]+)<\/p>/g,
+        '<div class="embed-youtube"><iframe width="560" height="315" src="https://www.youtube.com/embed/$1" frameborder="0" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>'
+    );
+
+    // 3. X (Twitter): https://x.com/user/status/ID (Simplified: User needs to use blockquote or we use a heavy script)
+    // For simplicity and speed, let's render a nice text card fallback or use generic embed if possible.
+    // Actually, simple link replacement for now or use Twitter's widget script if user allows.
+    // Let's just wrap it in a custom card for now.
+    html = html.replace(
+         /<p>(https?:\/\/(?:twitter\.com|x\.com)\/[a-zA-Z0-9_]+\/status\/[0-9]+)<\/p>/g,
+         '<blockquote class="twitter-tweet"><a href="$1">$1</a></blockquote><script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>'
+    );
+    
+    // 4. Generic Link Card (Simple Placeholder for non-YouTube/X)
+    // This requires backend scraping which is expensive. We'll skip generic card for now to avoid complexity/latency.
+
+    return html;
+}
+
+const { id } = Astro.params;
+
+if (!id) {
+    return Astro.redirect('/404');
+}
+
+let content = null;
+
+try {
+    const { data, error } = await supabase.from('posts').select('*').eq('id', id).single();
+    if (!error && data) {
+        // Parse Markdown
+        const rawHtml = await marked.parse(data.body);
+        const finalHtml = transformEmbeds(rawHtml);
+        
+        content = {
+            ...data,
+            date: new Date(data.created_at).toISOString().split('T')[0],
+            html: finalHtml,
+            likes: data.likes || 0
+        };
+    }
+} catch (e) {
+    console.error('Fetch error:', e);
+}
+
+if (!content) {
+    return Astro.redirect('/404');
+}
+---
+
+<Layout title={content.title}>
+	<main class="container post-container">
+        <a href="/" class="back-link">&larr; Back to Home</a>
+        
+        <article>
+            <header class="post-header">
+                <div class="post-meta">
+                    <span class="date">{content.date}</span>
+                    {content.tags && content.tags.map((tag: string) => (
+                        <span class="tag">{tag}</span>
+                    ))}
+                </div>
+                <h1 class="title">{content.title}</h1>
+                {content.image_url && (
+                    <div class="post-hero-image">
+                        <img src={content.image_url} alt={content.title} />
+                    </div>
+                )}
+            </header>
+            
+            <div class="post-body" set:html={content.html}></div>
+            
+            <div class="engagement-area">
+                <button id="like-btn" class="like-btn" data-id={content.id}>
+                    <span class="icon">👍</span>
+                    <span class="count" id="like-count">{content.likes}</span>
+                    <span class="label">Good</span>
+                </button>
+            </div>
+        </article>
+	</main>
+</Layout>
+
+<script>
+    import { supabase } from '../../lib/supabase';
+    
+    const likeBtn = document.getElementById('like-btn');
+    const likeCount = document.getElementById('like-count');
+    
+    if (likeBtn && likeCount) {
+        // Check local storage
+        const postId = likeBtn.dataset.id;
+        const key = `liked_${postId}`;
+        
+        // Initial State
+        const isLiked = localStorage.getItem(key) === 'true';
+        if (isLiked) {
+            likeBtn.classList.add('liked');
+            likeBtn.querySelector('.label')!.textContent = 'Liked';
+        }
+        
+        // Toggle Logic
+        likeBtn.addEventListener('click', async () => {
+             const currentIsLiked = likeBtn.classList.contains('liked');
+             const currentCount = parseInt(likeCount.innerText);
+             
+             if (currentIsLiked) {
+                 // UNLIKE
+                 likeCount.innerText = Math.max(0, currentCount - 1).toString();
+                 likeBtn.classList.remove('liked');
+                 likeBtn.querySelector('.label')!.textContent = 'Good';
+                 localStorage.removeItem(key);
+                 
+                 // RPC: decrement
+                 await supabase.rpc('decrement_likes', { post_id: postId });
+             } else {
+                 // LIKE
+                 likeCount.innerText = (currentCount + 1).toString();
+                 likeBtn.classList.add('liked');
+                 likeBtn.querySelector('.label')!.textContent = 'Liked';
+                 localStorage.setItem(key, 'true');
+                 
+                 // RPC: increment
+                 await supabase.rpc('increment_likes', { post_id: postId });
+             }
+        });
+    }
+</script>
+
+<style>
+    .post-container {
+        max-width: 800px;
+        padding-top: 2rem;
+        padding-bottom: 4rem;
+    }
+
+    .back-link {
+        display: inline-block;
+        margin-bottom: 2rem;
+        color: var(--text-muted);
+        text-decoration: none;
+        font-weight: 500;
+    }
+    
+    .back-link:hover {
+        color: var(--primary);
+    }
+
+    .post-header {
+        margin-bottom: 3rem;
+        text-align: center;
+    }
+    
+    .post-hero-image {
+        margin-top: 2rem;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: var(--shadow-md);
+    }
+    
+    .post-hero-image img {
+        width: 100%;
+        height: auto;
+        display: block;
+    }
+
+    .post-meta {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 2rem;
+        margin-bottom: 1.5rem;
+        color: var(--text-muted);
+        font-weight: 500;
+    }
+    
+    .back-link {
+        color: var(--primary);
+    }
+
+    .title {
+        font-size: 3rem;
+        margin-bottom: 1.5rem;
+        color: var(--text-main);
+    }
+
+    .tags {
+        display: flex;
+        justify-content: center;
+        gap: 0.5rem;
+    }
+
+    .tag {
+        background: #F0F4FF;
+        color: var(--primary);
+        padding: 4px 12px;
+        border-radius: 20px;
+        font-size: 0.85rem;
+        font-weight: 600;
+    }
+
+    .article-body {
+        max-width: 800px;
+    }
+
+    /* Markdown Styles */
+    .post-body {
+        font-size: 1.15rem;
+        line-height: 1.8;
+        color: #333;
+    }
+    
+    .post-body :global(h2) {
+        font-size: 1.8rem;
+        margin-top: 2.5rem;
+        margin-bottom: 1.5rem;
+        padding-bottom: 0.5rem;
+        border-bottom: 2px solid var(--primary);
+        font-weight: 700;
+    }
+    
+    .post-body :global(p) {
+        margin-bottom: 2rem;
+    }
+    
+    .post-body :global(blockquote) {
+        border-left: 4px solid var(--primary);
+        padding-left: 1rem;
+        color: var(--text-muted);
+        font-style: italic;
+        margin: 2rem 0;
+    }
+    
+    .post-body :global(ul), .post-body :global(ol) {
+        margin-bottom: 2rem;
+        padding-left: 2rem;
+    }
+    
+    .post-body :global(li) {
+         margin-bottom: 0.5rem;
+    }
+    
+    .post-body :global(a) {
+        color: var(--primary);
+        text-decoration: underline;
+    }
+    
+    /* Embed Styles */
+    .embed-youtube {
+        position: relative;
+        padding-bottom: 56.25%; /* 16:9 */
+        height: 0;
+        overflow: hidden;
+        margin: 2rem 0;
+        border-radius: 12px;
+        box-shadow: var(--shadow-sm);
+    }
+    
+    .embed-youtube iframe {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+    }
+    
+    /* Engagement */
+    .engagement-area {
+        margin-top: 4rem;
+        display: flex;
+        justify-content: center;
+        padding-top: 2rem;
+        border-top: 1px solid var(--border-light);
+    }
+    
+    .like-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        background: white;
+        border: 2px solid var(--primary);
+        color: var(--primary);
+        padding: 1rem 2rem;
+        border-radius: 50px;
+        cursor: pointer;
+        transition: all 0.2s;
+        min-width: 120px;
+    }
+    
+    .like-btn:hover {
+        background: #f0f4ff;
+        transform: scale(1.05);
+    }
+    
+    .like-btn.liked {
+        background: var(--primary);
+        color: white;
+        cursor: default;
+    }
+    
+    .like-btn .icon {
+        font-size: 1.5rem;
+        margin-bottom: 0.25rem;
+    }
+    
+    .like-btn .count {
+        font-size: 1.25rem;
+        font-weight: 800;
+    }
+    
+    .like-btn .label {
+        font-size: 0.8rem;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+    }
+</style>

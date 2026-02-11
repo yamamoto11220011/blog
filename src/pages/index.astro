@@ -1,0 +1,144 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Hero from '../components/Hero.astro';
+import Card from '../components/Card.astro';
+import { supabase } from '../lib/supabase';
+
+// Fetch data from Supabase
+let contents = [];
+let isAuthenticated = false;
+
+try {
+  // Check auth
+  const { data: { session } } = await supabase.auth.getSession();
+  isAuthenticated = !!session;
+
+  const { data, error } = await supabase.from('posts').select('*').order('created_at', { ascending: false });
+  if (!error && data && data.length > 0) {
+     contents = data.map((post: any) => ({
+        id: post.id,
+        title: post.title,
+        body: post.body,
+        date: new Date(post.created_at).toISOString().split('T')[0],
+        tags: post.tags || [],
+        image_url: post.image_url
+     }));
+  }
+} catch (e) {
+  console.log('Supabase fetch failed', e);
+}
+---
+
+<Layout title="Home">
+    <div id="main-content">
+    	<Hero />
+    	
+    	<section id="blog" class="container section">
+            <div class="section-header">
+                <h2 class="section-title">Latest Articles</h2>
+                <!-- <a href="/archive" class="view-all">View All &rarr;</a> -->
+            </div>
+            <div class="grid">
+                {contents.length > 0 ? (
+                    contents.map((content) => (
+                        <Card
+                            href={`/post/${content.id}`}
+                            title={content.title}
+                            body={content.body}
+                            date={content.date}
+                            tags={content.tags}
+                            id={content.id}
+                            image_url={content.image_url}
+                            isAuthenticated={isAuthenticated}
+                        />
+                    ))
+                ) : (
+                    <div class="no-posts">
+                        <p>No articles yet. Click "Write" to start your journey.</p>
+                    </div>
+                )}
+            </div>
+    	</section>
+        
+        <section id="about" class="container section">
+            <div class="about-box">
+                <h2>About</h2>
+                <p>
+                    ここは、私（Naoya Yamamoto）の個人的な思考、実験、記録を保存する場所です。<br>
+                    技術、デザイン、そして日々の気づきについて綴ります。
+                </p>
+                <button id="logout-btn-footer" class="btn btn-outline btn-sm" style="margin-top: 2rem;">Logout</button>
+            </div>
+        </section>
+    </div>
+</Layout>
+
+<script>
+    import { supabase } from '../lib/supabase';
+    
+    // Simple logout check if needed, but mostly handled in Hero or Admin
+    const logoutBtn = document.getElementById('logout-btn-footer');
+    if (logoutBtn) {
+        logoutBtn.addEventListener('click', async () => {
+            await supabase.auth.signOut();
+            window.location.reload();
+        });
+    }
+</script>
+
+<style>
+    .section {
+        padding: 5rem 1.5rem;
+    }
+
+
+    .section-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 3rem;
+        border-bottom: 1px solid var(--border-light);
+        padding-bottom: 1rem;
+    }
+
+    .section-title {
+        font-size: 2rem;
+        margin-bottom: 0;
+        color: var(--text-main);
+    }
+
+    .view-all {
+        font-weight: 600;
+        color: var(--primary);
+        font-size: 0.9rem;
+    }
+
+    .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 2.5rem;
+    }
+
+    .no-posts {
+        grid-column: 1 / -1;
+        text-align: center;
+        padding: 4rem;
+        background: #f8f9fa;
+        border-radius: 12px;
+        color: var(--text-muted);
+    }
+
+    .about-box {
+        background: white;
+        padding: 4rem 2rem;
+        border-radius: 16px;
+        text-align: center;
+        box-shadow: var(--shadow-sm);
+        max-width: 800px;
+        margin: 0 auto;
+    }
+    
+    .about-box h2 {
+        color: var(--primary);
+    }
+</style>

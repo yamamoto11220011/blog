@@ -1,0 +1,67 @@
+---
+import Layout from '../../layouts/Layout.astro';
+---
+
+<Layout title="Admin Login">
+    <div class="login-wrapper">
+        <div class="login-card">
+            <h1>Admin Access</h1>
+            <p>Verification Required.</p>
+            <button id="google-login" class="btn btn-primary btn-block">
+                Continue with Google
+            </button>
+        </div>
+    </div>
+</Layout>
+
+<script>
+    import { supabase } from '../../lib/supabase';
+
+    const loginBtn = document.getElementById('google-login');
+    if (loginBtn) {
+        loginBtn.addEventListener('click', async () => {
+            const { error } = await supabase.auth.signInWithOAuth({
+                provider: 'google',
+                options: {
+                    redirectTo: location.origin + '/admin',
+                }
+            });
+            if (error) alert('Login failed: ' + error.message);
+        });
+    }
+</script>
+
+<style>
+    .login-wrapper {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 80vh;
+        background: #F4F7FB;
+    }
+
+    .login-card {
+        background: white;
+        padding: 3rem;
+        border-radius: 12px;
+        box-shadow: var(--shadow-md);
+        text-align: center;
+        width: 100%;
+        max-width: 400px;
+    }
+
+    h1 {
+        font-size: 1.5rem;
+        margin-bottom: 0.5rem;
+        color: var(--text-main);
+    }
+
+    p {
+        margin-bottom: 2rem;
+    }
+
+    .btn-block {
+        width: 100%;
+        justify-content: center;
+    }
+</style>
